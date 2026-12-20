@@ -115,6 +115,9 @@ The Club Stations card shows live status for WA0RC-B, KD0JWD-5 and KD0JWD.
   "Status unknown", never "Off the air".
 - An active entry in `events-maintenance.yml` shows that station as Maintenance.
 - If the request fails, the page keeps its static text.
+- Each station can also have an `info` list of extra rows, used by the
+  [desk monitor](https://github.com/WA0RC/desktopStationMonitor): `{ "label", "value" }`, or
+  `{ "label", "at" }` with an ISO 8601 time. The website itself doesn't use it.
 
 Testing:
 
