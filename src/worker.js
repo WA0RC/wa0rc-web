@@ -160,6 +160,38 @@ export function igateState(p, now, aprsMonitorOk) {
   return { state: "off_air", detail: lastBeacon !== null ? `Last beacon ${ago(now - lastBeacon)}` : "No beacon in 24 h" };
 }
 
+// ---- extra rows for detail views (the desk monitor's station screen) -----------------------------
+
+// Each row is { label, value } or { label, at } with an ISO 8601 time that the client shows as an
+// age. Rows without data are left out. Clients keep at most 8 rows, labels up to 32 characters and
+// values up to 64.
+const at = (label, ms) => (ms === null ? null : { label, at: new Date(ms).toISOString() });
+const text = (label, value) => (value ? { label, value } : null);
+const since = (seconds, now) => (seconds === null ? null : now - seconds * 1000);
+const fresh = (ms, now) => ms !== null && now - ms <= 10 * MIN;
+
+export function dstarInfo(p, now) {
+  // The gateway value is only true while the site is reporting.
+  const gateway = fresh(lastTime(p.siteUpdate), now) ? lastValue(p.gateway) : null;
+  return [
+    text("Internet gateway", gateway === null ? null : gateway === 0 ? "Offline" : "Online"),
+    at("Last key-up", lastTime(p.lastKeyUp)),
+    at("Controller last answered", since(lastValue(p.controllerAge), now)),
+    at("Last seen on APRS-IS", lastTime(p.aprsSeen)),
+  ].filter(Boolean);
+}
+
+export function dmrInfo(p, now) {
+  return [
+    text("Slots", fresh(lastTime(p.pollerUpdate), now) ? labelValue(p.slots, "st") : null),
+    at("Last heard by BrandMeister", since(lastValue(p.bmAge), now)),
+  ].filter(Boolean);
+}
+
+export function igateInfo(p) {
+  return [at("Last beacon", lastTime(p.lastBeacon)), at("Last packet gated", lastTime(p.lastGated))].filter(Boolean);
+}
+
 // ---- maintenance windows (events-maintenance.yml, Central Standard Time UTC-6, no DST) ---------
 
 // Minimal reader for the schema-checked maintenance file: a list of flat "key: value" entries.
@@ -215,6 +247,7 @@ export async function buildStatus(env, fetchFn, now) {
       return igateState(p, now, seen !== null && now - seen < 45 * MIN);
     },
   };
+  const extra = { "WA0RC-B": dstarInfo, KD0JWD: dmrInfo, "KD0JWD-5": igateInfo };
   for (const [call, st] of Object.entries(STATIONS)) {
     const r = data[call];
     let s;
@@ -225,7 +258,11 @@ export async function buildStatus(env, fetchFn, now) {
     }
     const m = activeMaintenance(maintenance, call, now);
     if (m) s = { state: "maintenance", detail: m.description || "Scheduled maintenance" };
-    out[call] = { ...s, dashboard: st.dashboard };
+    let info = [];
+    if (r.status === "fulfilled") {
+      try { info = extra[call](r.value, now); } catch (_) { /* extras never affect the state */ }
+    }
+    out[call] = { ...s, dashboard: st.dashboard, ...(info.length ? { info } : {}) };
   }
   return { generated_at: new Date(now).toISOString(), stations: out };
 }

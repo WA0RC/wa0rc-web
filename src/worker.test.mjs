@@ -1,7 +1,7 @@
 // Tests for the /api/status logic. Run: node --test src/worker.test.mjs   (no npm, no dependencies)
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildStatus, dstarState, dmrState, igateState, parseMaintenance, activeMaintenance, cstToMs, lastTime } from "./worker.js";
+import { buildStatus, dstarState, dmrState, igateState, dstarInfo, dmrInfo, igateInfo, parseMaintenance, activeMaintenance, cstToMs, lastTime } from "./worker.js";
 
 const NOW = Date.UTC(2026, 10, 17, 18, 0, 0);
 const MIN = 60000;
@@ -35,6 +35,31 @@ test("iGate: beaconing, silent with monitor up, silent with monitor down", () =>
   assert.equal(igateState(quiet, NOW, false).state, "unknown");
 });
 
+const iso = (minsAgo) => new Date(NOW - minsAgo * MIN).toISOString();
+
+test("info: D-Star rows, and no gateway value when the site is silent", () => {
+  const p = { siteUpdate: series(5, 1), controllerAge: instant(60), gateway: instant(1), lastKeyUp: series(120), aprsSeen: series(3) };
+  assert.deepEqual(dstarInfo(p, NOW), [
+    { label: "Internet gateway", value: "Online" },
+    { label: "Last key-up", at: iso(120) },
+    { label: "Controller last answered", at: iso(1) },
+    { label: "Last seen on APRS-IS", at: iso(3) },
+  ]);
+  assert.equal(dstarInfo({ ...p, gateway: instant(0) }, NOW)[0].value, "Offline");
+  assert.equal(dstarInfo({ ...p, siteUpdate: series(25) }, NOW)[0].label, "Last key-up");
+  assert.deepEqual(dstarInfo({ siteUpdate: none, controllerAge: none, gateway: none, lastKeyUp: none, aprsSeen: none }, NOW), []);
+});
+
+test("info: DMR and iGate rows", () => {
+  const dmr = { pollerUpdate: series(1), bmAge: instant(120), slots: instant(4, { st: "Both Slots Linked" }) };
+  assert.deepEqual(dmrInfo(dmr, NOW), [
+    { label: "Slots", value: "Both Slots Linked" },
+    { label: "Last heard by BrandMeister", at: iso(2) },
+  ]);
+  assert.deepEqual(dmrInfo({ ...dmr, pollerUpdate: series(30) }, NOW), [{ label: "Last heard by BrandMeister", at: iso(2) }]);
+  assert.deepEqual(igateInfo({ lastBeacon: series(10), lastGated: none }), [{ label: "Last beacon", at: iso(10) }]);
+});
+
 test("lastTime ignores zero counts", () => {
   const f = [{ schema: {}, data: { values: [[NOW - 5 * MIN, NOW - MIN], [3, 0]] } }];
   assert.equal(lastTime(f), NOW - 5 * MIN);
@@ -65,4 +90,9 @@ test("buildStatus: upstream failure is unknown, maintenance overrides", async ()
   assert.deepEqual([s.stations["KD0JWD-5"].state, s.stations["KD0JWD-5"].detail], ["maintenance", "Moving antenna"]);
   assert.equal(s.stations["KD0JWD-5"].dashboard, "https://igate.wa0rc.org/");
   assert.ok(s.generated_at);
+  assert.equal(s.stations.KD0JWD.info, undefined); // no data: no rows
+  assert.ok(s.stations["WA0RC-B"].info.some((r) => r.label === "Last key-up"));
+  for (const st of Object.values(s.stations)) {
+    for (const r of st.info || []) assert.ok(r.label.length <= 32 && (r.value || "").length <= 64);
+  }
 });
