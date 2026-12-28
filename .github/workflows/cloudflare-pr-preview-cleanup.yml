@@ -1,8 +1,13 @@
 name: Clean Up Cloudflare PR Preview
 
+# pull_request, not pull_request_target: GitHub now blocks pull_request_target on public
+# repositories by default (startup_failure). Same paths and guard as the preview workflow, so
+# cleanup only runs for pull requests that could have had a preview.
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
+    paths:
+      - 'index.html'
 
 permissions:
   contents: read
@@ -11,6 +16,7 @@ permissions:
 
 jobs:
   cleanup:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
 
     steps:
