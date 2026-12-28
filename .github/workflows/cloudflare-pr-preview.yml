@@ -1,7 +1,10 @@
 name: Cloudflare PR Preview
 
+# pull_request, not pull_request_target: GitHub now blocks pull_request_target on public
+# repositories by default (startup_failure). pull_request only gets the Cloudflare secrets on
+# branches of this repo, so previews are skipped for forks and Dependabot.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
     paths:
       - 'index.html'
@@ -13,6 +16,7 @@ permissions:
 
 jobs:
   preview:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
 
     steps:
